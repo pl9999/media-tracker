@@ -322,12 +322,26 @@
     }
 
     /* Treats TBC / N/A release dates as the newest possible date */
+    /* Titles sort without a leading "The", "A" or "An": "The Matrix" files under M, "An Education" under E.
+       (Only a whole word counts: "Another Round", "Theory of Everything" and "A.I." are left as they are.) */
+    function titleSortKey(title) {
+      var s = String(title === null || title === undefined ? '' : title).trim();
+      var m = s.match(/^(the|an|a)\s+(\S.*)$/i);
+      return m ? m[2] : s;
+    }
+
+    function compareTitles(a, b) {
+      var opts = { sensitivity: 'base', numeric: true };
+      var c = titleSortKey(a).localeCompare(titleSortKey(b), undefined, opts);
+      return c !== 0 ? c : String(a).localeCompare(String(b), undefined, opts);   // same name apart from the article: keep a stable order
+    }
+
     function compareReleaseDates(a, b, ascending) {
       var isTbcA = !a.date || a.date === 'TBC' || a.date === 'N/A';
       var isTbcB = !b.date || b.date === 'TBC' || b.date === 'N/A';
 
       if (isTbcA && isTbcB) {
-        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+        return compareTitles(a.title, b.title);
       }
       if (isTbcA) return ascending ? 1 : -1;
       if (isTbcB) return ascending ? -1 : 1;
@@ -336,7 +350,7 @@
       var dateB = parseDate(b.date);
 
       if (dateA === dateB) {
-        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+        return compareTitles(a.title, b.title);
       }
       return ascending ? (dateA - dateB) : (dateB - dateA);
     }
@@ -852,8 +866,9 @@
         return parseDate(a.dateWatched) - parseDate(b.dateWatched);
       });
 
-      allAzList.sort(function(a, b) {
-        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+      // every list runs A-Z, ignoring a leading The / A / An (the "Watched" list stays in the order you watched them)
+      [watchNextList, dustList, notStartedList, allAzList].forEach(function(list) {
+        list.sort(function(x, y) { return compareTitles(x.title, y.title); });
       });
 
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
@@ -886,7 +901,7 @@
       }
 
       if (selectedMovieSort === 'title-az') {
-        movies.sort((a,b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
+        movies.sort((a, b) => compareTitles(a.title, b.title));
       } else if (selectedMovieSort === 'release-desc') {
         movies.sort((a,b) => compareReleaseDates(a, b, false));
       } else if (selectedMovieSort === 'release-asc') {
@@ -2566,7 +2581,7 @@ let currentDetailItem = null;
         });
       }
       Object.keys(byDay).forEach(function(k) {
-        byDay[k].sort(function(a, b) { return a.kind === b.kind ? a.label.localeCompare(b.label) : (a.kind === 'tv' ? -1 : 1); });
+        byDay[k].sort(function(a, b) { return a.kind === b.kind ? compareTitles(a.label, b.label) : (a.kind === 'tv' ? -1 : 1); });
       });
       return byDay;
     }
