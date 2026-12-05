@@ -692,6 +692,13 @@
   cursor: pointer;
 }
 .stepper button:active { transform: scale(0.9); }
+.stepper-input {
+  width: 3.6rem; padding: 0.35rem 0.2rem; text-align: center; font-weight: 600;
+  font-size: 1rem;                      /* 16px: iPhones zoom the page when a smaller field is tapped */
+  color: #fff; background: #1c1c1e; border: 1px solid var(--border-dark); border-radius: 10px;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.stepper-input::-webkit-outer-spin-button, .stepper-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .stepper-val { min-width: 4.6rem; text-align: center; font-weight: 600; font-size: 0.92rem; color: #fff; }
 .settings-btn {
   padding: 0.6rem 1.1rem;
@@ -994,13 +1001,16 @@
   width: 100%;
   height: 45vh;
   min-height: 360px;
-  background-size: cover;
+  background-color: var(--bg);
+  background-repeat: no-repeat;
+  background-size: contain;          /* the whole poster, scaled to fit the space (phone or desktop) - never cropped or zoomed */
   background-position: center;
 }
 .detail-hero-gradient {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: linear-gradient(to bottom, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.8) 70%, var(--bg) 100%);
+  /* a light shade behind the buttons at the top, clear over the poster, fading into the page at the bottom */
+  background: linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 78%, var(--bg) 100%);
 }
 .detail-nav-bar {
   position: absolute;
@@ -1311,6 +1321,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=28"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>
