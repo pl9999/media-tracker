@@ -11,7 +11,7 @@
        carry the access code, which is entered once on each device and
        is never stored in this repository.
        ================================================================ */
-    var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
+       var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
 
     var ACCESS_KEY = 'mt_access_code';
     var memoryAccessCode = '';
@@ -138,7 +138,7 @@
     var selectedMovieSort = 'title-az';
     var selectedGenre = 'all';
 
-    var selectedExplore = { shows: false, movies: false };
+    var selectedExplore = { shows: true, movies: true };      // both lists show by default
     var appSettings = { resumeWeeks: 13, minImdbRating: 7.5 };
     var settingsDirty = false;
     var settingsSaveTimer = null;
@@ -940,16 +940,9 @@
     function renderRecommendationsView(container, search, viewMode) {
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
 
-      if (!selectedExplore.shows && !selectedExplore.movies) {
+      if (!selectedExplore.shows && !selectedExplore.movies) {      // only if you have switched both lists off in the menu
         container.className = 'list-normal';
-        container.innerHTML =
-          '<div class="explore-empty">' +
-          '<div class="explore-empty-title">Explore recommendations</div>' +
-          '<div class="explore-empty-desc">Choose a list to browse, or use the menu button at the top left.</div>' +
-          '<div class="explore-empty-actions">' +
-          '<button class="action-sheet-btn" style="background:var(--accent-red); font-weight:600;" data-act="toggleExploreOption" data-a="shows">TV show recommendations</button>' +
-          '<button class="action-sheet-btn" style="background:var(--accent-red); font-weight:600;" data-act="toggleExploreOption" data-a="movies">Movie recommendations</button>' +
-          '</div></div>';
+        container.innerHTML = '<div class="explore-empty"><div class="explore-empty-desc">No list selected. Use the menu button at the top left to show the TV show or Movie recommendations.</div></div>';
         return;
       }
 
@@ -1148,7 +1141,7 @@
             '</div>' +
             '<div class="stepper">' +
               '<button data-act="changeMinRating" data-a="-0.1" aria-label="Lower the minimum rating">\u2212</button>' +
-              '<input class="stepper-input" id="minRatingInput" data-input="minImdbRating" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="' + appSettings.minImdbRating.toFixed(1) + '" aria-label="Minimum IMDb rating">' +
+              '<span class="stepper-val" id="minRatingVal" data-act="editMinRating" role="button" aria-label="Minimum IMDb rating - tap to type a value">' + appSettings.minImdbRating.toFixed(1) + '</span>' +
               '<button data-act="changeMinRating" data-a="0.1" aria-label="Raise the minimum rating">+</button>' +
             '</div>' +
           '</div>' +
@@ -1203,14 +1196,24 @@
 
     function setMinRating(v) {
       var r = clampMinRating(v);
-      var input = document.getElementById('minRatingInput');
-      if (r === null) { if (input) input.value = appSettings.minImdbRating.toFixed(1); return; }
-      if (input) input.value = r.toFixed(1);
+      var val = document.getElementById('minRatingVal');
+      if (r === null) { if (val) val.textContent = appSettings.minImdbRating.toFixed(1); return; }
+      if (val) val.textContent = r.toFixed(1);
       if (r === appSettings.minImdbRating) return;
       appSettings.minImdbRating = r;
       settingsDirty = true;
       clearTimeout(settingsSaveTimer);
       settingsSaveTimer = setTimeout(saveSettingsToServer, 500);
+    }
+
+    /* tap the number to type an exact value (like "Edit watch date"); - and + move it by 0.1 */
+    function editMinRating() {
+      var answer = prompt('Minimum IMDb rating for recommendations (0.0 to 10.0):', appSettings.minImdbRating.toFixed(1));
+      if (answer === null) return;                                  // cancelled
+      var text = String(answer).trim();
+      var ok = /^\d{1,2}([.,]\d+)?$/.test(text) ? parseFloat(text.replace(',', '.')) : NaN;   // a decimal comma is fine too
+      if (isNaN(ok) || ok < 0 || ok > 10) { showToast('Enter a number between 0.0 and 10.0'); return; }
+      setMinRating(ok);
     }
 
     function changeMinRating(delta) {
@@ -3025,6 +3028,7 @@ let currentDetailItem = null;
       toggleMovieStatus: function(el) { toggleMovieStatus(el.dataset.a); closeMenuAfterSelect(); },
       toggleExploreOption: function(el) { toggleExploreOption(el.dataset.a); closeMenuAfterSelect(); },
       changeMinRating: function(el) { changeMinRating(el.dataset.a); },
+      editMinRating: function() { editMinRating(); },
       changeResumeWeeks: function(el) { changeResumeWeeks(parseInt(el.dataset.a, 10)); },
 
       toggleWatchedDirectly: function(el, ev) {
@@ -3080,10 +3084,6 @@ let currentDetailItem = null;
     }, true);
 
     document.getElementById('searchInput').addEventListener('input', onSearchInput);
-    document.addEventListener('change', function(e) {
-      var t = e.target;
-      if (t && t.dataset && t.dataset.input === 'minImdbRating') setMinRating(t.value);
-    });
     document.getElementById('loginInput').addEventListener('keydown', function(ev) {
       if (ev.key === 'Enter') submitLogin();
     });
