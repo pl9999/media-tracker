@@ -13,7 +13,6 @@
        ================================================================ */
     var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
 
-
     var ACCESS_KEY = 'mt_access_code';
     var memoryAccessCode = '';
 
@@ -1914,7 +1913,9 @@ let currentDetailItem = null;
 
       var backdropPath = tmdbData && tmdbImgPath(tmdbData.backdrop_path) ? 'https://image.tmdb.org/t/p/w780' + tmdbImgPath(tmdbData.backdrop_path) : '';
       var posterPath = tmdbData && tmdbImgPath(tmdbData.poster_path) ? 'https://image.tmdb.org/t/p/w500' + tmdbImgPath(tmdbData.poster_path) : '';
-      setHeroImage(hero, backdropPath || posterPath);       // the picture already showing stays until the better one has loaded
+      // The picture is the poster (the same one the list shows) and it is never swapped for another image once showing.
+      // The backdrop is only a last resort for a title that has no poster at all.
+      if (!hero.dataset.src) setHeroImage(hero, posterPath || backdropPath);
 
       var isInList = false;
       var matchingSheetRow = null;
