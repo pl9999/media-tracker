@@ -13,6 +13,7 @@
        ================================================================ */
     var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
 
+
     var ACCESS_KEY = 'mt_access_code';
     var memoryAccessCode = '';
 
@@ -139,7 +140,7 @@
     var selectedGenre = 'all';
 
     var selectedExplore = { shows: false, movies: false };
-    var appSettings = { resumeWeeks: 13 };
+    var appSettings = { resumeWeeks: 13, minImdbRating: 7.5 };
     var settingsDirty = false;
     var settingsSaveTimer = null;
     var lastLoadedAt = null;
@@ -240,6 +241,8 @@
       lastBackgroundRefresh = Date.now();
       if (data.settings && !settingsDirty) {
         appSettings.resumeWeeks = data.settings.resumeWeeks || appSettings.resumeWeeks;
+        var mr = clampMinRating(data.settings.minImdbRating);
+        if (mr !== null) appSettings.minImdbRating = mr;
       }
     }
 
@@ -1141,6 +1144,20 @@
         '<div class="settings-card">' +
           '<div class="settings-row">' +
             '<div class="settings-text">' +
+              '<div class="settings-label">Minimum IMDb rating for recommendations</div>' +
+              '<div class="settings-desc">The weekly update only adds a TV show or movie to the recommendation lists if it has an IMDb rating of at least this. Titles with no IMDb rating are not added.</div>' +
+            '</div>' +
+            '<div class="stepper">' +
+              '<button data-act="changeMinRating" data-a="-0.1" aria-label="Lower the minimum rating">\u2212</button>' +
+              '<input class="stepper-input" id="minRatingInput" data-input="minImdbRating" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="' + appSettings.minImdbRating.toFixed(1) + '" aria-label="Minimum IMDb rating">' +
+              '<button data-act="changeMinRating" data-a="0.1" aria-label="Raise the minimum rating">+</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="settings-card">' +
+          '<div class="settings-row">' +
+            '<div class="settings-text">' +
               '<div class="settings-label">Refresh data</div>' +
               '<div class="settings-desc" id="lastRefreshedText">' + escapeHtml(lastRefreshedText()) + '</div>' +
             '</div>' +
@@ -1178,6 +1195,29 @@
       settingsSaveTimer = setTimeout(saveSettingsToServer, 500);
     }
 
+    /* a rating to one decimal place between 0.0 and 10.0, or null if it is not a number */
+    function clampMinRating(v) {
+      var n = parseFloat(v);
+      if (isNaN(n)) return null;
+      return Math.max(0, Math.min(10, Math.round(n * 10) / 10));
+    }
+
+    function setMinRating(v) {
+      var r = clampMinRating(v);
+      var input = document.getElementById('minRatingInput');
+      if (r === null) { if (input) input.value = appSettings.minImdbRating.toFixed(1); return; }
+      if (input) input.value = r.toFixed(1);
+      if (r === appSettings.minImdbRating) return;
+      appSettings.minImdbRating = r;
+      settingsDirty = true;
+      clearTimeout(settingsSaveTimer);
+      settingsSaveTimer = setTimeout(saveSettingsToServer, 500);
+    }
+
+    function changeMinRating(delta) {
+      setMinRating(appSettings.minImdbRating + parseFloat(delta));
+    }
+
     function saveSettingsToServer() {
       GAS.run
         .withSuccessHandler(function(res) {
@@ -1188,7 +1228,7 @@
           settingsDirty = false;
           showToast('Could not save setting');
         })
-        .apiSaveSettings({ resumeWeeks: appSettings.resumeWeeks });
+        .apiSaveSettings({ resumeWeeks: appSettings.resumeWeeks, minImdbRating: appSettings.minImdbRating });
     }
 
     function refreshData() {
@@ -2509,6 +2549,7 @@ let currentDetailItem = null;
         };
         applyPendingToData(rawData);
         if (s.settings && s.settings.resumeWeeks) appSettings.resumeWeeks = s.settings.resumeWeeks;
+        if (s.settings) { var smr = clampMinRating(s.settings.minImdbRating); if (smr !== null) appSettings.minImdbRating = smr; }
         return true;
       } catch (e) { return false; }
     }
@@ -2982,6 +3023,7 @@ let currentDetailItem = null;
       setMovieSort: function(el) { setMovieSort(el.dataset.a); closeMenuAfterSelect(); },
       toggleMovieStatus: function(el) { toggleMovieStatus(el.dataset.a); closeMenuAfterSelect(); },
       toggleExploreOption: function(el) { toggleExploreOption(el.dataset.a); closeMenuAfterSelect(); },
+      changeMinRating: function(el) { changeMinRating(el.dataset.a); },
       changeResumeWeeks: function(el) { changeResumeWeeks(parseInt(el.dataset.a, 10)); },
 
       toggleWatchedDirectly: function(el, ev) {
@@ -3037,6 +3079,10 @@ let currentDetailItem = null;
     }, true);
 
     document.getElementById('searchInput').addEventListener('input', onSearchInput);
+    document.addEventListener('change', function(e) {
+      var t = e.target;
+      if (t && t.dataset && t.dataset.input === 'minImdbRating') setMinRating(t.value);
+    });
     document.getElementById('loginInput').addEventListener('keydown', function(ev) {
       if (ev.key === 'Enter') submitLogin();
     });
