@@ -692,14 +692,8 @@
   cursor: pointer;
 }
 .stepper button:active { transform: scale(0.9); }
-.stepper-input {
-  width: 3.6rem; padding: 0.35rem 0.2rem; text-align: center; font-weight: 600;
-  font-size: 1rem;                      /* 16px: iPhones zoom the page when a smaller field is tapped */
-  color: #fff; background: #1c1c1e; border: 1px solid var(--border-dark); border-radius: 10px;
-  -moz-appearance: textfield; appearance: textfield;
-}
-.stepper-input::-webkit-outer-spin-button, .stepper-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .stepper-val { min-width: 4.6rem; text-align: center; font-weight: 600; font-size: 0.92rem; color: #fff; }
+.stepper-val[data-act] { cursor: pointer; }
 .settings-btn {
   padding: 0.6rem 1.1rem;
   border-radius: 20px;
@@ -721,9 +715,7 @@
   color: var(--text-sub);
   width: 100%;
 }
-.explore-empty-title { font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.4rem; }
 .explore-empty-desc { font-size: 0.88rem; margin-bottom: 1.25rem; }
-.explore-empty-actions { display: flex; flex-direction: column; gap: 0.6rem; max-width: 280px; margin: 0 auto; }
 
 /* ---------- Search results: clickable title ---------- */
 .search-result-title {
@@ -1321,6 +1313,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>
