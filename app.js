@@ -11,7 +11,11 @@
        carry the access code, which is entered once on each device and
        is never stored in this repository.
        ================================================================ */
-       var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
+    /* Old URL
+    /* var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec';
+
+    /* New URL
+    var GAS_URL = 'https://script.google.com/macros/s/AKfycbxpuVLtJwAZWK_DTKceyfHrg79qcb_nhJd2RJ_IBygdXEL0YahAfsdsExINwFmZ3gDLPg/exec';
 
     var ACCESS_KEY = 'mt_access_code';
     var memoryAccessCode = '';
