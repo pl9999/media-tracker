@@ -11,11 +11,6 @@
        carry the access code, which is entered once on each device and
        is never stored in this repository.
        ================================================================ */
-    /* Old URL
-    var GAS_URL = 'https://script.google.com/macros/s/AKfycbwfd2iJxgw95mahjKQc7hVh-8XIs18hO2nxfTW8Ogww7JdhP_cOxWwGI5g8t3uSf8A1/exec'; 
-    */
-
-    /* New URL */
     var GAS_URL = 'https://script.google.com/macros/s/AKfycbxpuVLtJwAZWK_DTKceyfHrg79qcb_nhJd2RJ_IBygdXEL0YahAfsdsExINwFmZ3gDLPg/exec';
 
     var ACCESS_KEY = 'mt_access_code';
@@ -113,9 +108,201 @@
     function lockDevice() {
       clearAccessCode();
       clearSnapshot();
+      preparedExport = null;                    // the export holds the whole library
       rawData = { movies: [], tvShows: [], movieRecommendations: [], tvRecommendations: [] };
       document.getElementById('mediaGrid').innerHTML = '';
       showLogin('');
+    }
+
+    /* ================================================================
+       Export all data (Settings): one ZIP with a CSV file per sheet
+       ================================================================ */
+    var preparedExport = null;     // {fileName, bytes, summary}: kept in memory only, cleared by "Lock this device"
+    var exportBusy = false;
+
+    /* one CSV cell. Text that a spreadsheet could read as a formula gets a ' in front of it. */
+    function csvCell(v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+      var s = String(v);
+      if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      if (/[",\r\n]/.test(s) || /^\s|\s$/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    }
+
+    function csvFromRows(rows) {
+      if (!rows.length) return '';                      // an empty sheet is an empty file, not a blank line
+      return rows.map(function(r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n';
+    }
+
+    function exportFileName(sheetName) {
+      var n = String(sheetName).replace(/[\\/:*?"<>|]+/g, ' - ').replace(/\s+/g, ' ').trim();
+      return (n || 'Sheet') + '.csv';
+    }
+
+    var crcTable = null;
+    function crc32(bytes) {
+      if (!crcTable) {
+        crcTable = new Uint32Array(256);
+        for (var n = 0; n < 256; n++) {
+          var c = n;
+          for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+          crcTable[n] = c >>> 0;
+        }
+      }
+      var crc = 0xFFFFFFFF;
+      for (var i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    /* a plain (uncompressed) ZIP file made here, so no outside code is needed. files: [{name, data: Uint8Array}] */
+    function makeZip(files) {
+      var enc = new TextEncoder();
+      var now = new Date();
+      var dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+      var dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+      var parts = [], central = [], offset = 0;
+      files.forEach(function(f) {
+        var nameBytes = enc.encode(f.name);
+        var crc = crc32(f.data);
+        var local = new Uint8Array(30 + nameBytes.length);
+        var lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true); lv.setUint16(8, 0, true);
+        lv.setUint16(10, dosTime, true); lv.setUint16(12, dosDate, true); lv.setUint32(14, crc, true);
+        lv.setUint32(18, f.data.length, true); lv.setUint32(22, f.data.length, true); lv.setUint16(26, nameBytes.length, true); lv.setUint16(28, 0, true);
+        local.set(nameBytes, 30);
+        parts.push(local, f.data);
+        var cen = new Uint8Array(46 + nameBytes.length);
+        var cv = new DataView(cen.buffer);
+        cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true);
+        cv.setUint16(12, dosTime, true); cv.setUint16(14, dosDate, true); cv.setUint32(16, crc, true);
+        cv.setUint32(20, f.data.length, true); cv.setUint32(24, f.data.length, true); cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(42, offset, true);
+        cen.set(nameBytes, 46);
+        central.push(cen);
+        offset += local.length + f.data.length;
+      });
+      var centralSize = central.reduce(function(n, c) { return n + c.length; }, 0);
+      var end = new Uint8Array(22);
+      var ev = new DataView(end.buffer);
+      ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+      ev.setUint32(12, centralSize, true); ev.setUint32(16, offset, true);
+      var all = parts.concat(central, [end]);
+      var total = all.reduce(function(n, p) { return n + p.length; }, 0);
+      var out = new Uint8Array(total), pos = 0;
+      all.forEach(function(p) { out.set(p, pos); pos += p.length; });
+      return out;
+    }
+
+    function exportReadme(res, counts) {
+      var lines = [
+        'MEDIA TRACKER EXPORT',
+        'Exported: ' + res.exportedAt + (res.timeZone ? ' (' + res.timeZone + ')' : ''),
+        '',
+        'FILES (one per sheet, with the same columns as the spreadsheet)'
+      ];
+      counts.forEach(function(c) { lines.push('- ' + c.file + ' - ' + c.rows + ' row' + (c.rows === 1 ? '' : 's') + ' (including the header row)'); });
+      lines.push('',
+        'HOW TO OPEN OR IMPORT',
+        '- Google Sheets: File > Import > Upload, choose a file, "Insert new sheet(s)", separator "Comma", and tick "Convert text to numbers, dates and formulas".',
+        '- Excel: Data > From Text/CSV, file origin "65001: Unicode (UTF-8)", delimiter "Comma".',
+        '',
+        'NOTES',
+        '- Dates are written as yyyy-mm-dd so they import the same way in any language or region. "TBC" and "N/A" are kept as text.',
+        '- Links are plain web addresses. To make a link column clickable again in a spreadsheet, use =HYPERLINK(L2,"IMDB link") (change L2 to the first cell).',
+        '- Checkboxes are TRUE or FALSE. Rotten Tomatoes is a number (90 means 90%).',
+        '- TV shows: each show is a row, followed by its season rows (indented 2 spaces) and its episode rows (indented 4 spaces), as in the spreadsheet.',
+        "- Any text that a spreadsheet could read as a formula (starting with = + - or @) has a ' put in front of it.",
+        '- Not included: formatting, dropdown lists, row grouping, and the keys and access code (left out on purpose, for security).',
+        '- This export contains your full viewing history. Keep it somewhere safe.',
+        '');
+      return lines.join('\r\n');
+    }
+
+    function buildExport(res) {
+      var enc = new TextEncoder();
+      var bom = new Uint8Array([0xEF, 0xBB, 0xBF]);          // so Excel opens the accents correctly
+      var files = [], counts = [], totalRows = 0;
+      res.sheets.forEach(function(sh) {
+        var body = enc.encode(csvFromRows(sh.rows));
+        var data = new Uint8Array(bom.length + body.length);
+        data.set(bom, 0); data.set(body, bom.length);
+        var file = exportFileName(sh.name);
+        files.push({ name: file, data: data });
+        counts.push({ file: file, rows: sh.rows.length });
+        totalRows += sh.rows.length;
+      });
+      files.push({ name: 'README.txt', data: enc.encode(exportReadme(res, counts)) });
+      var bytes = makeZip(files);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var size = bytes.length >= 1048576 ? (bytes.length / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes.length / 1024)) + ' KB';
+      return { fileName: 'media-tracker-export-' + stamp + '.zip', bytes: bytes, summary: res.sheets.length + ' files, ' + totalRows.toLocaleString('en-GB') + ' rows (' + size + ')' };
+    }
+
+    function exportStatusText() {
+      if (exportBusy) return 'Preparing the export...';
+      return preparedExport ? 'Ready: ' + preparedExport.summary + '. Tap "Save file".' : '';
+    }
+
+    function updateExportUi() {
+      var status = document.getElementById('exportStatus');
+      var save = document.getElementById('exportSaveBtn');
+      var prep = document.getElementById('exportPrepareBtn');
+      if (status) status.textContent = exportStatusText();
+      if (save) save.style.display = (preparedExport && !exportBusy) ? '' : 'none';
+      if (prep) { prep.disabled = exportBusy; prep.textContent = exportBusy ? 'Preparing...' : 'Export'; }
+    }
+
+    function prepareExport() {
+      if (exportBusy) return;
+      if (!navigator.onLine) { showToast('You need to be online to export'); return; }
+      exportBusy = true;
+      preparedExport = null;
+      updateExportUi();
+      GAS.run
+        .withSuccessHandler(function(res) {
+          exportBusy = false;
+          if (!res || !res.success || !res.sheets) { updateExportUi(); showToast((res && res.message) || 'Could not export'); return; }
+          try { preparedExport = buildExport(res); } catch (e) { preparedExport = null; showToast('Could not build the export file'); }
+          updateExportUi();
+        })
+        .withFailureHandler(function(err) {
+          exportBusy = false;
+          updateExportUi();
+          showToast('Could not export: ' + ((err && err.message) || err));
+        })
+        .apiExportAll();
+    }
+
+    function downloadBlob(blob, fileName) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+    }
+
+    /* its own tap, so the phone's share sheet ("Save to Files") is allowed to open */
+    function saveExport() {
+      var p = preparedExport;
+      if (!p) return;
+      var blob = new Blob([p.bytes], { type: 'application/zip' });
+      var touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      if (touch && navigator.canShare && navigator.share) {
+        var file = null;
+        try { file = new File([blob], p.fileName, { type: 'application/zip' }); } catch (e) {}
+        if (file && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: 'Media Tracker export' }).catch(function(err) {
+            if (!err || err.name !== 'AbortError') downloadBlob(blob, p.fileName);      // cancelling the share sheet is not an error
+          });
+          return;
+        }
+      }
+      downloadBlob(blob, p.fileName);
     }
 
     /* image paths coming back from TMDB are only ever used if they look like /abc123.jpg */
@@ -1161,6 +1348,20 @@
             '<button class="settings-btn" id="refreshBtn" data-act="refreshData">Refresh</button>' +
           '</div>' +
           '<div id="refreshProgressWrap" style="display:none;"><div class="progress-track" style="width:100%; margin:0;"><div class="progress-fill" id="refreshFill"></div></div></div>' +
+        '</div>' +
+
+        '<div class="settings-card">' +
+          '<div class="settings-row">' +
+            '<div class="settings-text">' +
+              '<div class="settings-label">Export all data</div>' +
+              '<div class="settings-desc">Download your whole library as spreadsheet files in one ZIP: TV shows, Movies, the recommendation lists, accepted / rejected recommendations and genres. They open in Excel and import into Google Sheets. The file holds your full viewing history, so keep it somewhere safe.</div>' +
+              '<div class="settings-desc" id="exportStatus">' + escapeHtml(exportStatusText()) + '</div>' +
+            '</div>' +
+            '<div class="settings-btn-col">' +
+              '<button class="settings-btn" id="exportPrepareBtn" data-act="prepareExport"' + (exportBusy ? ' disabled' : '') + '>' + (exportBusy ? 'Preparing...' : 'Export') + '</button>' +
+              '<button class="settings-btn" id="exportSaveBtn" data-act="saveExport" style="' + ((preparedExport && !exportBusy) ? '' : 'display:none;') + '">Save file</button>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
 
         '<div class="settings-card">' +
@@ -3033,6 +3234,8 @@ let currentDetailItem = null;
       toggleMovieStatus: function(el) { toggleMovieStatus(el.dataset.a); closeMenuAfterSelect(); },
       toggleExploreOption: function(el) { toggleExploreOption(el.dataset.a); closeMenuAfterSelect(); },
       changeMinRating: function(el) { changeMinRating(el.dataset.a); },
+      prepareExport: function() { prepareExport(); },
+      saveExport: function() { saveExport(); },
       editMinRating: function() { editMinRating(); },
       changeResumeWeeks: function(el) { changeResumeWeeks(parseInt(el.dataset.a, 10)); },
 
