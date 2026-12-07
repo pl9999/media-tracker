@@ -117,6 +117,37 @@
     /* ================================================================
        Export all data (Settings): one ZIP with a CSV file per sheet
        ================================================================ */
+    /* which version of the spreadsheet script is live: an old deployment is the usual reason a newer feature says "Unknown action" */
+    var EXPECTED_BACKEND_VERSION = '3.13';
+    var backendVersion = '';
+    var serverDataLoaded = false;
+
+    function versionLess(a, b) {
+      var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+      for (var i = 0; i < Math.max(x.length, y.length); i++) {
+        var p = x[i] || 0, q = y[i] || 0;
+        if (p !== q) return p < q;
+      }
+      return false;
+    }
+
+    /* the one-line note at the bottom of Settings: {text, warn} */
+    function backendNote() {
+      var fix = ' Paste the latest script and deploy a new version (Deploy > Manage deployments > Edit > New version).';
+      if (!serverDataLoaded) return { text: 'Checking the spreadsheet script...', warn: false };
+      if (!backendVersion) return { text: 'Spreadsheet script: older than ' + EXPECTED_BACKEND_VERSION + ' (it does not report a version).' + fix, warn: true };
+      if (versionLess(backendVersion, EXPECTED_BACKEND_VERSION)) return { text: 'Spreadsheet script ' + backendVersion + ': this app expects ' + EXPECTED_BACKEND_VERSION + ' or newer.' + fix, warn: true };
+      return { text: 'Spreadsheet script version ' + backendVersion, warn: false };
+    }
+
+    function updateBackendNote() {
+      var el = document.getElementById('backendNote');
+      if (!el) return;
+      var n = backendNote();
+      el.textContent = n.text;
+      el.className = 'settings-footnote' + (n.warn ? ' warn' : '');
+    }
+
     var preparedExport = null;     // {fileName, bytes, summary}: kept in memory only, cleared by "Lock this device"
     var exportBusy = false;
 
@@ -270,7 +301,10 @@
         .withFailureHandler(function(err) {
           exportBusy = false;
           updateExportUi();
-          showToast('Could not export: ' + ((err && err.message) || err));
+          var msg = (err && err.message) || String(err);
+          showToast(/unknown action/i.test(msg)
+            ? 'The spreadsheet script is out of date and has no export yet. Paste the latest script and deploy a new version (Deploy > Manage deployments > Edit > New version).'
+            : 'Could not export: ' + msg);
         })
         .apiExportAll();
     }
@@ -430,6 +464,9 @@
       saveSnapshot();
       lastLoadedAt = new Date();
       lastBackgroundRefresh = Date.now();
+      serverDataLoaded = true;
+      backendVersion = (data && typeof data.backendVersion === 'string' && /^\d+(\.\d+)*$/.test(data.backendVersion)) ? data.backendVersion : '';
+      updateBackendNote();
       if (data.settings && !settingsDirty) {
         appSettings.resumeWeeks = data.settings.resumeWeeks || appSettings.resumeWeeks;
         var mr = clampMinRating(data.settings.minImdbRating);
@@ -1372,7 +1409,9 @@
             '</div>' +
             '<button class="settings-btn" style="background:#2c2c2e;" data-act="lockDevice">Lock</button>' +
           '</div>' +
-        '</div>';
+        '</div>' +
+
+        '<div class="settings-footnote' + (backendNote().warn ? ' warn' : '') + '" id="backendNote">' + escapeHtml(backendNote().text) + '</div>';
     }
 
     function lastRefreshedText() {
