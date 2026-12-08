@@ -118,7 +118,7 @@
        Export all data (Settings): one ZIP with a CSV file per sheet
        ================================================================ */
     /* which version of the spreadsheet script is live: an old deployment is the usual reason a newer feature says "Unknown action" */
-    var EXPECTED_BACKEND_VERSION = '3.13';
+    var EXPECTED_BACKEND_VERSION = '3.14';
     var backendVersion = '';
     var serverDataLoaded = false;
 
@@ -1932,6 +1932,8 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
       GAS.run
         .withSuccessHandler(function(res) {
           if (res && res.success) {
+            removeRecommendationLocally(type, id);
+            renderCurrentCategoryView();
             showAddPopup('success', title, type);
             refreshDataQuietly();
           } else {
@@ -2397,6 +2399,16 @@ let currentDetailItem = null;
       renderCurrentCategoryView();   // lists behind the card show the change at once
     }
 
+    /* A title that has just been added to the library must not stay on the recommendation list. */
+    function removeRecommendationLocally(typeStr, tmdbId) {
+      var listName = (typeStr === 'movie') ? 'movieRecommendations' : 'tvRecommendations';
+      var id = String(tmdbId === null || tmdbId === undefined ? '' : tmdbId).replace(/\D/g, '');
+      if (!id) return;
+      rawData[listName] = (rawData[listName] || []).filter(function(r) { return String(r.tmdbId || '').replace(/\D/g, '') !== id; });
+      recentRecRemovals.push({ list: listName, id: id, t: Date.now() });     // fresh data that still lists it (until the server catches up) is filtered too
+      saveSnapshotSoon();
+    }
+
     function handleAddToList(typeStr, tmdbId) {
       var title = currentDetailItem ? currentDetailItem.title : 'Item';
       showAddPopup('loading', title, typeStr);
@@ -2405,6 +2417,8 @@ let currentDetailItem = null;
           if (res && res.success) {
             closeMediaDetail();
             closeAddModal();
+            removeRecommendationLocally(typeStr, tmdbId);
+            renderCurrentCategoryView();
             showAddPopup('success', title, typeStr);
             refreshDataQuietly();
           } else {
