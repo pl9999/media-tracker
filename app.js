@@ -118,7 +118,7 @@
        Export all data (Settings): one ZIP with a CSV file per sheet
        ================================================================ */
     /* which version of the spreadsheet script is live: an old deployment is the usual reason a newer feature says "Unknown action" */
-    var EXPECTED_BACKEND_VERSION = '3.14';
+    var EXPECTED_BACKEND_VERSION = '3.15';
     var backendVersion = '';
     var serverDataLoaded = false;
 
@@ -347,18 +347,20 @@
     var currentCategory = 'tv';
     var currentViewMode = 'list';
     var activeSubMenu = 'main';
-
+    
     var selectedTvStatuses = {
       'history': false,
       'watch-next': true,
       'dust': false,
       'not-started': false,
+      'abandoned': false,
       'all-az': false
     };
 
     var selectedMovieStatuses = {
       'watched': true,
-      'watch-next': true
+      'watch-next': true,
+      'abandoned': false
     };
 
     var selectedMovieSort = 'title-az';
@@ -376,6 +378,40 @@
 
     var greenCheckSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
     var greyCircleCheckSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#48484a" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><polyline points="16 9 10.5 14.5 8 12" stroke="#48484a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    /* the red X: the same circle-and-cross as the recommendation lists' remove button. Outline = "abandon", tinted = "abandoned". */
+    var redXSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>';
+    var redXFilledSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="rgba(255,69,58,0.28)"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>';
+
+    function isAbandonedStatus(s) { return String(s === undefined || s === null ? '' : s).toUpperCase() === 'ABANDONED'; }
+    function isDoneStatus(s) { return calIsTrue(s) || isAbandonedStatus(s); }
+
+    function abandonBtnHtml(act, sheetName, row, title, cls, svg, label) {
+      return '<button class="' + cls + '" data-act="' + act + '" data-a="' + escapeHtml(sheetName) + '" data-b="' + (parseInt(row, 10) || 0) +
+        '" data-d="' + escapeHtml(title) + '" aria-label="' + escapeHtml(label) + '">' + svg + '</button>';
+    }
+    function abandonButtonHtml(sheetName, row, title, cls) {
+      return abandonBtnHtml('promptAbandon', sheetName, row, title, cls || 'abandon-btn', redXSvg, 'Abandon ' + title);
+    }
+    function resumeButtonHtml(sheetName, row, title, cls) {
+      return abandonBtnHtml('promptResume', sheetName, row, title, cls || 'abandon-btn is-abandoned', redXFilledSvg, 'Abandoned - tap to resume ' + title);
+    }
+
+    /* the buttons at the right of a TV show card: tick (+ red X to abandon in the lists of things still to watch); an abandoned show shows the red X instead of the tick */
+    function tvCardButtonsHtml(item, isWatched, isAllAz, listKind) {
+      if (item.isAbandoned) return resumeButtonHtml('TV shows', item.rowIndex, item.title);
+      var tick = '<button class="tick-action-btn" data-act="toggleWatchedDirectly" data-a="TV shows" data-b="' + (parseInt(item.nextEpRowIndex || item.rowIndex, 10) || 0) +
+        '" data-c="' + (isWatched ? 'true' : 'false') + '">' + (isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+      var canAbandon = (listKind === 'watch-next' || listKind === 'dust' || listKind === 'not-started') && item.nextEpRowIndex;
+      return (canAbandon ? abandonButtonHtml('TV shows', item.nextEpRowIndex, item.title) : '') + tick;
+    }
+
+    function movieCardButtonsHtml(item, isWatched) {
+      if (isAbandonedStatus(item.status)) return resumeButtonHtml(item.sheetName || 'Movies', item.rowIndex, item.title);
+      var tick = '<button class="tick-action-btn" data-act="toggleWatchedDirectly" data-a="' + escapeHtml(item.sheetName) + '" data-b="' + (parseInt(item.rowIndex, 10) || 0) +
+        '" data-c="' + (isWatched ? 'true' : 'false') + '">' + (isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+      return (isWatched ? '' : abandonButtonHtml(item.sheetName || 'Movies', item.rowIndex, item.title)) + tick;
+    }
 
     function isMobileDevice() {
       return window.innerWidth <= 768;
@@ -513,7 +549,7 @@
             currentBlock.seasons.push(item);
           } else if (isEpisode) {
             const isWatched = item.status === 'TRUE' || item.status === true || String(item.status).toLowerCase() === 'true';
-            currentBlock.episodes.push({ item: item, isWatched: isWatched });
+            currentBlock.episodes.push({ item: item, isWatched: isWatched, isAbandoned: isAbandonedStatus(item.status) });
           }
         }
       });
@@ -813,7 +849,7 @@
 
         var genresList = getAllGenres();
         html += '<div class="popover-item" data-act="setGenreFilter" data-a="all"><span>' + (selectedGenre === 'all' ? '✓ ' : '') + 'All genres</span></div>';
-
+        
         genresList.forEach(function(g) {
           html += '<div class="popover-item" data-act="setGenreFilter" data-a="' + escapeHtml(g) + '"><span>' + (selectedGenre === g ? '✓ ' : '') + escapeHtml(g) + '</span></div>';
         });
@@ -844,7 +880,8 @@
           { key: 'history', label: 'Watched' },
           { key: 'watch-next', label: 'Watch next' },
           { key: 'dust', label: 'Resume watching' },
-          { key: 'not-started', label: 'Not started' }
+          { key: 'not-started', label: 'Not started' },
+          { key: 'abandoned', label: 'Abandoned' }
         ];
 
         var statusHtml = '<div class="popover-section-label" style="' + (showViewSelector ? 'margin-top:0.4rem;' : '') + '">Status</div>' +
@@ -893,7 +930,8 @@
 
         var movieOptions = [
           { key: 'watched', label: 'Watched' },
-          { key: 'watch-next', label: 'Unwatched' }
+          { key: 'watch-next', label: 'Unwatched' },
+          { key: 'abandoned', label: 'Abandoned' }
         ];
 
         var movieStatusHtml = '<div class="popover-section-label" style="margin-top:0.4rem;">Status</div>' +
@@ -1009,7 +1047,7 @@
         renderRecommendationsView(grid, search, activeMode);
       }
 
-      var shouldScrollToBottom = (currentCategory === 'tv' && selectedTvStatuses['history']) ||
+      var shouldScrollToBottom = (currentCategory === 'tv' && selectedTvStatuses['history']) || 
                                  (currentCategory === 'movies' && selectedMovieStatuses['watched'] && selectedMovieSort === 'watched-asc');
       if (shouldScrollToBottom) {
         requestAnimationFrame(function() {
@@ -1033,6 +1071,7 @@
       var notStartedList = [];
       var historyList = [];
       var allAzList = [];
+      var abandonedList = [];
 
       blocks.forEach(function(b) {
         var totalEps = b.episodes.length;
@@ -1040,6 +1079,8 @@
         var nextEpObj = null;
         var nextEpIndex = -1;
         var lastWatchedEp = null;
+        var abandonedEps = 0;
+        var firstAbandonedEp = null;
 
         for (var i = 0; i < totalEps; i++) {
           var ep = b.episodes[i];
@@ -1060,6 +1101,9 @@
               dateWatched: ep.item.dateWatched || '',
               isHistoryItem: true
             });
+          } else if (ep.isAbandoned) {
+            abandonedEps++;
+            if (!firstAbandonedEp) firstAbandonedEp = ep;
           } else if (!nextEpObj) {
             nextEpObj = ep;
             nextEpIndex = i + 1;
@@ -1071,6 +1115,7 @@
         showObj.watchedEps = watchedEps;
         showObj.blockRef = b;
         showObj.isFullyWatched = (watchedEps === totalEps && totalEps > 0);
+        showObj.isAbandoned = isAbandonedStatus(b.show.status);
 
         if (nextEpObj) {
           showObj.nextEpTag = formatSeasonEpTag(nextEpObj.item.title);
@@ -1081,9 +1126,19 @@
 
         allAzList.push(showObj);
 
-        if (watchedEps === 0) {
+        if (showObj.isAbandoned) {               // stopped watching: its own list, never in Watch next / Resume / Not started
+          showObj.nextEpTag = 'Abandoned';
+          showObj.nextEpSeqStr = watchedEps + '/' + totalEps + ' watched';
+          showObj.nextEpTitle = firstAbandonedEp ? 'Stopped at ' + formatSeasonEpTag(firstAbandonedEp.item.title) : 'Stopped watching';
+          showObj.nextEpRowIndex = 0;
+          abandonedList.push(showObj);
+          return;
+        }
+
+        var doneEps = watchedEps + abandonedEps;
+        if (doneEps === 0) {
           notStartedList.push(showObj);
-        } else if (watchedEps < totalEps) {
+        } else if (doneEps < totalEps) {
           var daysSince = lastWatchedEp && lastWatchedEp.item.dateWatched ? getDaysSinceWatched(lastWatchedEp.item.dateWatched) : 0;
           if (daysSince > (appSettings.resumeWeeks * 7)) {
             dustList.push(showObj);
@@ -1098,26 +1153,29 @@
       });
 
       // every list runs A-Z, ignoring a leading The / A / An (the "Watched" list stays in the order you watched them)
-      [watchNextList, dustList, notStartedList, allAzList].forEach(function(list) {
+      [watchNextList, dustList, notStartedList, abandonedList, allAzList].forEach(function(list) {
         list.sort(function(x, y) { return compareTitles(x.title, y.title); });
       });
 
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
 
       if (selectedTvStatuses['history']) {
-        renderTvSectionGroup(container, 'Watched', historyList, viewMode, true);
+        renderTvSectionGroup(container, 'Watched', historyList, viewMode, true, false, 'history');
       }
       if (selectedTvStatuses['watch-next']) {
-        renderTvSectionGroup(container, 'Watch next', watchNextList, viewMode, false);
+        renderTvSectionGroup(container, 'Watch next', watchNextList, viewMode, false, false, 'watch-next');
       }
       if (selectedTvStatuses['dust']) {
-        renderTvSectionGroup(container, 'Resume watching', dustList, viewMode, false);
+        renderTvSectionGroup(container, 'Resume watching', dustList, viewMode, false, false, 'dust');
       }
       if (selectedTvStatuses['not-started']) {
-        renderTvSectionGroup(container, 'Not started', notStartedList, viewMode, false);
+        renderTvSectionGroup(container, 'Not started', notStartedList, viewMode, false, false, 'not-started');
+      }
+      if (selectedTvStatuses['abandoned']) {
+        renderTvSectionGroup(container, 'Abandoned', abandonedList, viewMode, false, false, 'abandoned');
       }
       if (selectedTvStatuses['all-az']) {
-        renderTvSectionGroup(container, 'All shows (A-Z)', allAzList, viewMode, false, true);
+        renderTvSectionGroup(container, 'All shows (A-Z)', allAzList, viewMode, false, true, 'all-az');
       }
     }
 
@@ -1142,7 +1200,8 @@
       }
 
       var watchedList = movies.filter(m => m.status === 'TRUE' || m.status === true);
-      var unwatchedList = movies.filter(m => m.status !== 'TRUE' && m.status !== true);
+      var abandonedList = movies.filter(m => isAbandonedStatus(m.status));
+      var unwatchedList = movies.filter(m => m.status !== 'TRUE' && m.status !== true && !isAbandonedStatus(m.status));
 
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
 
@@ -1151,6 +1210,9 @@
       }
       if (selectedMovieStatuses['watch-next']) {
         renderMovieSectionGroup(container, 'Unwatched', unwatchedList, viewMode);
+      }
+      if (selectedMovieStatuses['abandoned']) {
+        renderMovieSectionGroup(container, 'Abandoned', abandonedList, viewMode);
       }
     }
 
@@ -1508,7 +1570,7 @@
         .getWebAppData();
     }
 
-function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistory, isAllAz) {
+function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistory, isAllAz, listKind) {
   if (items.length === 0) {
     if (sectionTitle === 'Watch next') {
       var header = document.createElement('div');
@@ -1542,8 +1604,8 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
     var card;
     if (viewMode === 'grid') {
       card = document.createElement('div');
-      card.className = 'bingers-grid-card' + (isHistory ? ' is-history-item' : '');
-
+      card.className = 'bingers-grid-card' + (isHistory ? ' is-history-item' : '') + (item.isAbandoned ? ' is-abandoned' : '');
+      
       var epTagStr = item.nextEpTag || (isAllAz ? (item.watchedEps + '/' + item.totalEps + ' eps') : 'S01E01');
       var epTitleText = item.nextEpTitle ? ' · ' + item.nextEpTitle : '';
 
@@ -1556,8 +1618,8 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
 
     } else {
       card = document.createElement('div');
-      card.className = 'bingers-list-card' + (isHistory ? ' is-history-item' : '');
-
+      card.className = 'bingers-list-card' + (isHistory ? ' is-history-item' : '') + (item.isAbandoned ? ' is-abandoned' : '');
+      
       var isWatched = isAllAz ? item.isFullyWatched : !!item.isWatched;
       var epTag = item.nextEpTag || (isAllAz ? (item.watchedEps + '/' + item.totalEps + ' watched') : 'S01 E01');
       var seqStr = item.nextEpSeqStr || (item.totalEps ? ('1/' + item.totalEps) : '');
@@ -1569,9 +1631,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
         '<div class="card-subline">' + escapeHtml(epTag + (seqStr ? ' · ' + seqStr : '')) + '</div>' +
         '<div class="card-synopsis-line">' + escapeHtml(epTitleActual) + '</div>' +
         '</div>' +
-        '<button class="tick-action-btn" data-act="toggleWatchedDirectly" data-a="TV shows" data-b="' + (parseInt(item.nextEpRowIndex || item.rowIndex, 10) || 0) + '" data-c="' + (isWatched ? 'true' : 'false') + '">' +
-        (isWatched ? greenCheckSvg : greyCircleCheckSvg) +
-        '</button>';
+        tvCardButtonsHtml(item, isWatched, isAllAz, listKind);
 
       targetParent.appendChild(card);
       fetchPosterImg(item.tmdbId, 'tv', card.querySelector('img'), item.title);
@@ -1614,7 +1674,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
 
     if (viewMode === 'grid') {
       card = document.createElement('div');
-      card.className = 'bingers-grid-card' + (isWatched ? ' is-history-item' : '');
+      card.className = 'bingers-grid-card' + (isWatched ? ' is-history-item' : '') + (isAbandonedStatus(item.status) ? ' is-abandoned' : '');
 
       card.innerHTML = '<img class="grid-poster" src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22130%22%20height%3D%22195%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23242426%22%2F%3E%3C%2Fsvg%3E" loading="lazy" alt="">' +
       '<div class="grid-card-title title-tight">' + escapeHtml(item.title) + '</div>' +
@@ -1625,7 +1685,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
 
     } else {
       card = document.createElement('div');
-      card.className = 'bingers-list-card' + (isWatched ? ' is-history-item' : '');
+      card.className = 'bingers-list-card' + (isWatched ? ' is-history-item' : '') + (isAbandonedStatus(item.status) ? ' is-abandoned' : '');
 
       var yearStr = yearOf(item.date);
       var sublineStr = yearStr + (item.runtime && item.runtime !== 'N/A' ? ' · ' + item.runtime : '');
@@ -1636,9 +1696,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
       '<div class="card-subline">' + escapeHtml(sublineStr) + '</div>' +
       ratingsLineHtml(item) +
       '</div>' +
-      '<button class="tick-action-btn" data-act="toggleWatchedDirectly" data-a="' + escapeHtml(item.sheetName) + '" data-b="' + (parseInt(item.rowIndex, 10) || 0) + '" data-c="' + (isWatched ? 'true' : 'false') + '">' +
-      (isWatched ? greenCheckSvg : greyCircleCheckSvg) +
-      '</button>';
+      movieCardButtonsHtml(item, isWatched);
 
       targetParent.appendChild(card);
       fetchPosterImg(item.tmdbId, 'movie', card.querySelector('img'), item.title);
@@ -2207,10 +2265,21 @@ let currentDetailItem = null;
 
       if (typeStr === 'movie') {
         var isWatched = matchingSheetRow && (matchingSheetRow.status === true || matchingSheetRow.status === 'TRUE');
-        html += '<button class="action-circle-btn" data-act="toggleMovieWatchedDirect" data-a="' + escapeHtml(typeStr) + '" data-b="' + (matchingSheetRow ? (parseInt(matchingSheetRow.rowIndex, 10) || 0) : 0) + '" data-c="' + (isWatched ? 'true' : 'false') + '">' +
-                (isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+        if (matchingSheetRow && isAbandonedStatus(matchingSheetRow.status)) {
+          html += resumeButtonHtml(matchingSheetRow.sheetName || 'Movies', matchingSheetRow.rowIndex, item.title, 'action-circle-btn is-abandoned');
+        } else {
+          if (matchingSheetRow && !isWatched) html += abandonButtonHtml(matchingSheetRow.sheetName || 'Movies', matchingSheetRow.rowIndex, item.title, 'action-circle-btn');
+          html += '<button class="action-circle-btn" data-act="toggleMovieWatchedDirect" data-a="' + escapeHtml(typeStr) + '" data-b="' + (matchingSheetRow ? (parseInt(matchingSheetRow.rowIndex, 10) || 0) : 0) + '" data-c="' + (isWatched ? 'true' : 'false') + '">' +
+                  (isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+        }
       } else {
-        html += '<button class="action-circle-btn" data-act="promptBulkWatch">' + greyCircleCheckSvg + '</button>';
+        var showSt = getLocalShowStructure(item);
+        if (showSt && showSt.abandoned) {
+          html += resumeButtonHtml('TV shows', showSt.showRow, item.title, 'action-circle-btn is-abandoned');
+        } else {
+          if (showSt && showSt.firstOpenRow) html += abandonButtonHtml('TV shows', showSt.firstOpenRow, item.title, 'action-circle-btn');
+          html += '<button class="action-circle-btn" data-act="promptBulkWatch">' + greyCircleCheckSvg + '</button>';
+        }
       }
       html += '</div>';
 
@@ -2338,8 +2407,13 @@ let currentDetailItem = null;
 
             var tickHtml = '';
             if (local) {
-              tickHtml = '<button class="tick-action-btn" data-act="toggleEpisodeTick" data-row="' + (parseInt(local.item.rowIndex, 10) || 0) + '" data-sheet="' + escapeHtml(local.item.sheetName || 'TV shows') + '" data-watched="' + (local.isWatched ? '1' : '0') + '">' +
-                (local.isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+              if (local.isAbandoned) {                  // abandoned: the red X (tap to resume the show)
+                tickHtml = resumeButtonHtml(local.item.sheetName || 'TV shows', local.item.rowIndex, currentDetailItem.title);
+              } else {
+                tickHtml = (local.isWatched ? '' : abandonButtonHtml(local.item.sheetName || 'TV shows', local.item.rowIndex, currentDetailItem.title)) +
+                  '<button class="tick-action-btn" data-act="toggleEpisodeTick" data-row="' + (parseInt(local.item.rowIndex, 10) || 0) + '" data-sheet="' + escapeHtml(local.item.sheetName || 'TV shows') + '" data-watched="' + (local.isWatched ? '1' : '0') + '">' +
+                  (local.isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
+              }
             }
 
             epHtml += '<div class="episode-row" style="gap:0.75rem;">' +
@@ -2477,14 +2551,14 @@ let currentDetailItem = null;
       if (!item || !rawData || !rawData.tvShows) return null;
       var tid = String(item.tmdbId || '');
       var t = String(item.title || '').trim().toLowerCase();
-      var out = { sheetName: 'TV shows', seasons: {} };
+      var out = { sheetName: 'TV shows', seasons: {}, showRow: 0, abandoned: false, firstOpenRow: 0 };
       var inShow = false, found = false, curSeason = 0;
       rawData.tvShows.forEach(function(row) {
         var title = String(row.title || '').trim();
         var kind = rowKind(title);
         if (kind === 'show') {
           inShow = (tid && String(row.tmdbId || '') === tid) || title.toLowerCase() === t;
-          if (inShow) { found = true; out.sheetName = row.sheetName || out.sheetName; }
+          if (inShow) { found = true; out.sheetName = row.sheetName || out.sheetName; out.showRow = row.rowIndex; out.abandoned = isAbandonedStatus(row.status); }
           curSeason = 0;
           return;
         }
@@ -2492,12 +2566,14 @@ let currentDetailItem = null;
         if (kind === 'season') {
           var m = title.match(/^Season\s+(\d+)/i);
           curSeason = m ? parseInt(m[1], 10) : 0;
-          if (curSeason) { out.seasons[curSeason] = out.seasons[curSeason] || { num: curSeason, headerRow: 0, episodes: [] }; out.seasons[curSeason].headerRow = row.rowIndex; }
+          if (curSeason) { out.seasons[curSeason] = out.seasons[curSeason] || { num: curSeason, headerRow: 0, episodes: [], abandoned: false }; out.seasons[curSeason].headerRow = row.rowIndex; out.seasons[curSeason].abandoned = isAbandonedStatus(row.status); }
         } else if (kind === 'episode') {
           var em = title.match(/^S(\d+)E(\d+)/i);
           var sn = em ? parseInt(em[1], 10) : curSeason;
-          var s = out.seasons[sn] || (out.seasons[sn] = { num: sn, headerRow: 0, episodes: [] });
-          s.episodes.push({ row: row.rowIndex, watched: calIsTrue(row.status) });
+          var s = out.seasons[sn] || (out.seasons[sn] = { num: sn, headerRow: 0, episodes: [], abandoned: false });
+          var epWatched = calIsTrue(row.status), epAbandoned = isAbandonedStatus(row.status);
+          s.episodes.push({ row: row.rowIndex, watched: epWatched, abandoned: epAbandoned });
+          if (!out.firstOpenRow && !epWatched && !epAbandoned) out.firstOpenRow = row.rowIndex;
         }
       });
       return found ? out : null;
@@ -2507,7 +2583,9 @@ let currentDetailItem = null;
       var n = parseInt(seasonNumber, 10);
       var s = struct && struct.seasons[n];
       if (!s || !s.episodes.length) return '';
-      var all = s.episodes.every(function(e) { return e.watched; });
+      if (s.abandoned) return resumeButtonHtml(struct.sheetName || 'TV shows', s.headerRow || s.episodes[0].row, currentDetailItem ? currentDetailItem.title : '', 'season-tick is-abandoned');
+      var active = s.episodes.filter(function(e) { return !e.abandoned; });
+      var all = active.length > 0 && active.every(function(e) { return e.watched; });
       return '<button class="season-tick" data-act="seasonTick" data-a="' + n + '" data-c="' + (all ? 'true' : 'false') + '" aria-label="' +
         (all ? 'Season ' + n + ' watched - mark as unwatched' : 'Mark season ' + n + ' as watched') + '">' + (all ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
     }
@@ -2519,8 +2597,10 @@ let currentDetailItem = null;
       var st = getLocalShowStructure(currentDetailItem);
       if (!st) return;
       Array.prototype.forEach.call(overlay.querySelectorAll('.season-tick'), function(btn) {
+        if (btn.classList.contains('is-abandoned')) return;                  // the red X stays as it is
         var s = st.seasons[parseInt(btn.dataset.a, 10)];
-        var all = !!(s && s.episodes.length && s.episodes.every(function(e) { return e.watched; }));
+        var active = s ? s.episodes.filter(function(e) { return !e.abandoned; }) : [];
+        var all = !!(active.length && active.every(function(e) { return e.watched; }));
         btn.dataset.c = all ? 'true' : 'false';
         btn.innerHTML = all ? greenCheckSvg : greyCircleCheckSvg;
       });
@@ -2544,11 +2624,37 @@ let currentDetailItem = null;
       springShow(overlay, overlay.querySelector('.action-sheet-card'), 'grid');
     }
 
+    /* the red X: abandon (stop watching) a movie, or a TV show from a chosen episode - after a confirmation */
+    function promptAbandon(sheetName, row, title) {
+      var isMovie = /movie/i.test(String(sheetName));
+      openWatchConfirm({ scope: 'abandon', sheetName: sheetName, rows: [row], title: title },
+        'Abandon "' + title + '"?',
+        isMovie ? 'It will be marked as abandoned with a red X and taken out of your Unwatched list. You can resume it at any time.'
+                : 'This episode and every later episode you have not watched, their seasons and the show will be marked as abandoned with a red X. Episodes you have already watched keep their tick. You can resume the show at any time.');
+    }
+
+    function promptResume(sheetName, row, title) {
+      var isMovie = /movie/i.test(String(sheetName));
+      openWatchConfirm({ scope: 'resume', sheetName: sheetName, rows: [row], title: title },
+        'Resume "' + title + '"?',
+        isMovie ? 'It will go back to your Unwatched list.' : 'Everything marked as abandoned in this show goes back to unwatched.');
+    }
+
+    function runAbandon(p) {
+      GAS.run
+        .withSuccessHandler(function(res) { if (res && res.success === false) showToast(res.message || 'Could not update'); })
+        .withFailureHandler(function(err) { showToast('Could not update: ' + ((err && err.message) || err)); })
+        .apiAbandon({ sheetName: p.sheetName, rowIndices: [p.rows[0]], abandon: p.scope === 'abandon' });
+      renderCurrentCategoryView();             // the app's own data is already updated
+      var overlay = document.getElementById('mediaDetailOverlay');
+      if (overlay && overlay.style.display !== 'none' && overlay.style.display !== '') closeMediaDetail();
+    }
+
     /* the show's tick on the media info card */
     function promptBulkWatch() {
       var st = getLocalShowStructure(currentDetailItem);
       var eps = [];
-      if (st) Object.keys(st.seasons).forEach(function(k) { st.seasons[k].episodes.forEach(function(e) { eps.push(e); }); });
+      if (st) Object.keys(st.seasons).forEach(function(k) { st.seasons[k].episodes.forEach(function(e) { if (!e.abandoned) eps.push(e); }); });
       if (!eps.length) { showToast('No episodes found in spreadsheet for this show.'); return; }
       var nowWatched = !eps.every(function(e) { return e.watched; });
       openWatchConfirm({ scope: 'show', sheetName: st.sheetName, rows: eps.map(function(e) { return e.row; }), newWatched: nowWatched },
@@ -2559,10 +2665,11 @@ let currentDetailItem = null;
     function promptSeasonWatch(n) {
       var st = getLocalShowStructure(currentDetailItem);
       var s = st && st.seasons[n];
-      if (!s || !s.episodes.length) { showToast('No episodes found in spreadsheet for Season ' + n + '.'); return; }
-      var nowWatched = !s.episodes.every(function(e) { return e.watched; });
-      var rows = s.episodes.map(function(e) { return e.row; });
-      if (s.headerRow) rows.push(s.headerRow);          // the season's own checkbox follows its episodes
+      var open = s ? s.episodes.filter(function(e) { return !e.abandoned; }) : [];
+      if (!s || !open.length) { showToast('No episodes found in spreadsheet for Season ' + n + '.'); return; }
+      var nowWatched = !open.every(function(e) { return e.watched; });
+      var rows = open.map(function(e) { return e.row; });
+      if (s.headerRow && !s.abandoned) rows.push(s.headerRow);          // the season's own checkbox follows its episodes
       openWatchConfirm({ scope: 'season', seasonNum: n, sheetName: st.sheetName, rows: rows, newWatched: nowWatched },
         'Mark Season ' + n + '?', 'Do you want to mark all episodes of Season ' + n + ' as ' + (nowWatched ? 'watched' : 'unwatched') + '?');
     }
@@ -2576,6 +2683,7 @@ let currentDetailItem = null;
     function executeBulkWatch() {
       var p = pendingWatch;
       closeConfirmModal();
+      if (p && (p.scope === 'abandon' || p.scope === 'resume')) { runAbandon(p); return; }
       if (!p || !p.rows.length) { showToast('Nothing to update.'); return; }
       GAS.run
         .withSuccessHandler(function(res) {
@@ -2602,7 +2710,8 @@ let currentDetailItem = null;
        ================================================================ */
     var QUEUE_KEY = 'mt_pending_v1';
     var SNAPSHOT_KEY = 'mt_snapshot_v1';
-    var QUEUEABLE = { apiMarkWatched: true, apiEditWatchDate: true };
+    var QUEUEABLE = {
+      apiAbandon: true, apiMarkWatched: true, apiEditWatchDate: true };
     var memQueue = [];
     var flushing = false;
     var flushTimer = null;
@@ -2666,6 +2775,7 @@ let currentDetailItem = null;
     }
 
     function applyChangeTo(data, action, params) {
+      if (action === 'apiAbandon') { applyAbandonLocally(data, params); return; }
       (params.rowIndices || []).forEach(function(row, n) {
         var key = params.keys ? params.keys[n] : null;
         var list = localListFor(data, params.sheetName) || [];
@@ -2675,6 +2785,7 @@ let currentDetailItem = null;
         var watched = (action === 'apiEditWatchDate') ? true : params.isWatched === true;
         var date = (action === 'apiEditWatchDate') ? (params.newDate || '') : (watched ? (params.dateWatched || '') : '');
         var item = list[idx];
+        if (isAbandonedStatus(item.status)) return;          // an abandoned item is not touched by ticking (resume it first)
         item.status = watched ? 'TRUE' : 'FALSE';
         item.dateWatched = date;
 
@@ -2685,11 +2796,64 @@ let currentDetailItem = null;
             for (var j = idx + 1; j < list.length; j++) {
               var k2 = rowKind(list[j].title);
               if (k2 === 'show' || (kind === 'season' && k2 === 'season')) break;
+              if (isAbandonedStatus(list[j].status)) continue;
               list[j].status = watched ? 'TRUE' : 'FALSE';
             }
           }
         }
       });
+    }
+
+    /* The same rules as the spreadsheet script, applied to the app's own data so the screen changes at once:
+         movie     -> abandoned
+         TV show   -> from the chosen episode, every later episode that is not watched, the season(s) they are in and the show title
+         resume    -> everything abandoned in that show (or the movie) goes back to unwatched */
+    function applyAbandonLocally(data, params) {
+      var list = localListFor(data, params.sheetName) || [];
+      var key = params.keys ? params.keys[0] : null;
+      var idx = findLocalItem(data, params.sheetName, (params.rowIndices || [])[0], key);
+      if (idx < 0) return;
+      var abandon = params.abandon === true;
+
+      if (/movie/i.test(String(params.sheetName))) {
+        var mv = list[idx];
+        if (abandon) { if (!calIsTrue(mv.status)) mv.status = 'ABANDONED'; }
+        else if (isAbandonedStatus(mv.status)) mv.status = 'FALSE';
+        return;
+      }
+
+      var start = idx;
+      while (start > 0 && rowKind(list[start].title) !== 'show') start--;
+      var end = start + 1;
+      while (end < list.length && rowKind(list[end].title) !== 'show') end++;      // exclusive
+
+      if (!abandon) {
+        for (var r = start; r < end; r++) if (isAbandonedStatus(list[r].status)) list[r].status = 'FALSE';
+        return;
+      }
+
+      var kindAt = rowKind(list[idx].title);
+      var from = -1;
+      if (kindAt === 'episode') {
+        from = idx;
+      } else {
+        for (var j = idx; j < end; j++) {
+          if (j > idx && kindAt === 'season' && rowKind(list[j].title) === 'season') break;
+          if (rowKind(list[j].title) === 'episode' && !isDoneStatus(list[j].status)) { from = j; break; }
+        }
+      }
+      if (from < 0 || calIsTrue(list[from].status)) return;
+
+      var seasonIdx = -1;
+      for (var k = start; k < end; k++) {
+        var kk = rowKind(list[k].title);
+        if (kk === 'season') seasonIdx = k;
+        if (k >= from && kk === 'episode' && !calIsTrue(list[k].status)) {          // watched episodes keep their tick
+          list[k].status = 'ABANDONED';
+          if (seasonIdx >= 0) list[seasonIdx].status = 'ABANDONED';
+        }
+      }
+      list[start].status = 'ABANDONED';
     }
 
     function applyPendingToData(data) {
@@ -2864,6 +3028,7 @@ let currentDetailItem = null;
       var byDay = {};
       function add(e) {
         if (!e.date) return;
+        if (e.abandoned) return;                 // stopped watching: it no longer belongs on the calendar
         if (e.watched ? !calState.showWatched : !calState.showUnwatched) return;
         if (search && e.hay.indexOf(search) === -1) return;
         var k = calKey(e.date);
@@ -2871,7 +3036,7 @@ let currentDetailItem = null;
       }
       if (calState.showMovies) {
         rawData.movies.forEach(function(m) {
-          add({ kind: 'movie', date: calParse(m.date), label: m.title, watched: calIsTrue(m.status), item: m, show: m,
+          add({ kind: 'movie', date: calParse(m.date), label: m.title, watched: calIsTrue(m.status), abandoned: isAbandonedStatus(m.status), item: m, show: m,
                 hay: ((m.title || '') + ' ' + (m.genre || '')).toLowerCase() });
         });
       }
@@ -2879,7 +3044,7 @@ let currentDetailItem = null;
         parseTVShowBlocks(rawData.tvShows).forEach(function(b) {
           b.episodes.forEach(function(ep) {
             add({ kind: 'tv', date: calParse(ep.item.date), label: b.show.title + ' ' + String(ep.item.title || '').trim(),
-                  watched: !!ep.isWatched, item: ep.item, show: b.show,
+                  watched: !!ep.isWatched, abandoned: !!ep.isAbandoned || isAbandonedStatus(b.show.status), item: ep.item, show: b.show,
                   hay: ((b.show.title || '') + ' ' + (b.show.genre || '')).toLowerCase() });
           });
         });
@@ -3275,6 +3440,8 @@ let currentDetailItem = null;
       executeBulkWatch: function() { executeBulkWatch(); },
       closeConfirmModal: function() { closeConfirmModal(); },
       promptBulkWatch: function() { promptBulkWatch(); },
+      promptAbandon: function(el) { promptAbandon(el.dataset.a, parseInt(el.dataset.b, 10), el.dataset.d || ''); },
+      promptResume: function(el) { promptResume(el.dataset.a, parseInt(el.dataset.b, 10), el.dataset.d || ''); },
       seasonTick: function(el) { promptSeasonWatch(parseInt(el.dataset.a, 10)); },
       refreshData: function() { refreshData(); },
 
