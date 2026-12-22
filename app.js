@@ -12,7 +12,6 @@
        is never stored in this repository.
        ================================================================ */
     var GAS_URL = 'https://script.google.com/macros/s/AKfycbxpuVLtJwAZWK_DTKceyfHrg79qcb_nhJd2RJ_IBygdXEL0YahAfsdsExINwFmZ3gDLPg/exec';
-
     var ACCESS_KEY = 'mt_access_code';
     var memoryAccessCode = '';
 
@@ -118,7 +117,7 @@
        Export all data (Settings): one ZIP with a CSV file per sheet
        ================================================================ */
     /* which version of the spreadsheet script is live: an old deployment is the usual reason a newer feature says "Unknown action" */
-    var EXPECTED_BACKEND_VERSION = '3.15';
+    var EXPECTED_BACKEND_VERSION = '3.16';
     var backendVersion = '';
     var serverDataLoaded = false;
 
@@ -353,6 +352,7 @@
       'watch-next': true,
       'dust': false,
       'not-started': false,
+      'coming-soon': false,
       'abandoned': false,
       'all-az': false
     };
@@ -360,6 +360,7 @@
     var selectedMovieStatuses = {
       'watched': true,
       'watch-next': true,
+      'coming-soon': false,
       'abandoned': false
     };
 
@@ -367,7 +368,7 @@
     var selectedGenre = 'all';
 
     var selectedExplore = { shows: true, movies: true };      // both lists show by default
-    var appSettings = { resumeWeeks: 13, minImdbRating: 7.5 };
+    var appSettings = { resumeWeeks: 13, minImdbRating: 7.5, comingSoonWeeks: 4 };
     var settingsDirty = false;
     var settingsSaveTimer = null;
     var lastLoadedAt = null;
@@ -380,8 +381,28 @@
     var greyCircleCheckSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#48484a" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><polyline points="16 9 10.5 14.5 8 12" stroke="#48484a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
     /* the red X: the same circle-and-cross as the recommendation lists' remove button. Outline = "abandon", tinted = "abandoned". */
-    var redXSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>';
-    var redXFilledSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="rgba(255,69,58,0.28)"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>';
+    var greyCircleXSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#48484a" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><line x1="9" y1="9" x2="15" y2="15" stroke-linecap="round"/><line x1="15" y1="9" x2="9" y2="15" stroke-linecap="round"/></svg>';
+    var redXSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
+
+    /* ---- dates for "aired" and "Coming soon" (dd/mm/yyyy strings from the sheet) ---- */
+    function startOfToday() { var t = new Date(); t.setHours(0, 0, 0, 0); return t; }
+    function daysFromToday(d) { return Math.round((d.getTime() - startOfToday().getTime()) / 864e5); }
+    function hasAired(dateStr) { var d = calParse(dateStr); return !!d && daysFromToday(d) <= 0; }          // today or earlier; no date = not known to have aired
+    function inComingSoonWindow(dateStr) {
+      var d = calParse(dateStr);
+      if (!d) return false;
+      var days = daysFromToday(d);
+      return days >= 1 && days <= (appSettings.comingSoonWeeks || 4) * 7;
+    }
+    function shortDate(d) {
+      function two(n) { return (n < 10 ? '0' : '') + n; }
+      return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + two(d.getFullYear() % 100);
+    }
+    function relativeDays(n) { return n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; }
+    function comingSoonText(dateStr, verb) {
+      var d = calParse(dateStr);
+      return d ? verb + ' ' + shortDate(d) + ' · ' + relativeDays(daysFromToday(d)) : '';
+    }
 
     function isAbandonedStatus(s) { return String(s === undefined || s === null ? '' : s).toUpperCase() === 'ABANDONED'; }
     function isDoneStatus(s) { return calIsTrue(s) || isAbandonedStatus(s); }
@@ -391,14 +412,15 @@
         '" data-d="' + escapeHtml(title) + '" aria-label="' + escapeHtml(label) + '">' + svg + '</button>';
     }
     function abandonButtonHtml(sheetName, row, title, cls) {
-      return abandonBtnHtml('promptAbandon', sheetName, row, title, cls || 'abandon-btn', redXSvg, 'Abandon ' + title);
+      return abandonBtnHtml('promptAbandon', sheetName, row, title, cls || 'abandon-btn', greyCircleXSvg, 'Abandon ' + title);
     }
     function resumeButtonHtml(sheetName, row, title, cls) {
-      return abandonBtnHtml('promptResume', sheetName, row, title, cls || 'abandon-btn is-abandoned', redXFilledSvg, 'Abandoned - tap to resume ' + title);
+      return abandonBtnHtml('promptResume', sheetName, row, title, cls || 'abandon-btn is-abandoned', redXSvg, 'Abandoned - tap to resume ' + title);
     }
 
     /* the buttons at the right of a TV show card: tick (+ red X to abandon in the lists of things still to watch); an abandoned show shows the red X instead of the tick */
     function tvCardButtonsHtml(item, isWatched, isAllAz, listKind) {
+      if (listKind === 'coming-soon') return '';              // not out yet: nothing to tick
       if (item.isAbandoned) return resumeButtonHtml('TV shows', item.rowIndex, item.title);
       var tick = '<button class="tick-action-btn" data-act="toggleWatchedDirectly" data-a="TV shows" data-b="' + (parseInt(item.nextEpRowIndex || item.rowIndex, 10) || 0) +
         '" data-c="' + (isWatched ? 'true' : 'false') + '">' + (isWatched ? greenCheckSvg : greyCircleCheckSvg) + '</button>';
@@ -507,6 +529,8 @@
         appSettings.resumeWeeks = data.settings.resumeWeeks || appSettings.resumeWeeks;
         var mr = clampMinRating(data.settings.minImdbRating);
         if (mr !== null) appSettings.minImdbRating = mr;
+        var cs = clampSoonWeeks(data.settings.comingSoonWeeks);
+        if (cs !== null) appSettings.comingSoonWeeks = cs;
       }
     }
 
@@ -881,6 +905,7 @@
           { key: 'watch-next', label: 'Watch next' },
           { key: 'dust', label: 'Resume watching' },
           { key: 'not-started', label: 'Not started' },
+          { key: 'coming-soon', label: 'Coming soon' },
           { key: 'abandoned', label: 'Abandoned' }
         ];
 
@@ -931,6 +956,7 @@
         var movieOptions = [
           { key: 'watched', label: 'Watched' },
           { key: 'watch-next', label: 'Unwatched' },
+          { key: 'coming-soon', label: 'Coming soon' },
           { key: 'abandoned', label: 'Abandoned' }
         ];
 
@@ -1072,6 +1098,7 @@
       var historyList = [];
       var allAzList = [];
       var abandonedList = [];
+      var comingSoonList = [];
 
       blocks.forEach(function(b) {
         var totalEps = b.episodes.length;
@@ -1135,6 +1162,23 @@
           return;
         }
 
+        // Coming soon: an unwatched episode that airs after today and within the window set in Settings
+        var upcomingEp = null;
+        for (var u = 0; u < totalEps; u++) {
+          var ue = b.episodes[u];
+          if (!ue.isWatched && !ue.isAbandoned && inComingSoonWindow(ue.item.date)) { upcomingEp = ue; break; }
+        }
+        if (upcomingEp) {
+          var ud = calParse(upcomingEp.item.date);
+          var soonObj = Object.assign({}, showObj);
+          soonObj.nextEpTag = formatSeasonEpTag(upcomingEp.item.title);
+          soonObj.nextEpSeqStr = 'Airs ' + shortDate(ud);
+          soonObj.nextEpTitle = relativeDays(daysFromToday(ud)) + (upcomingEp.item.epTitle ? ' · ' + upcomingEp.item.epTitle : '');
+          soonObj.nextEpRowIndex = 0;
+          soonObj.comingDate = ud;
+          comingSoonList.push(soonObj);
+        }
+
         var doneEps = watchedEps + abandonedEps;
         if (doneEps === 0) {
           notStartedList.push(showObj);
@@ -1142,7 +1186,7 @@
           var daysSince = lastWatchedEp && lastWatchedEp.item.dateWatched ? getDaysSinceWatched(lastWatchedEp.item.dateWatched) : 0;
           if (daysSince > (appSettings.resumeWeeks * 7)) {
             dustList.push(showObj);
-          } else {
+          } else if (nextEpObj && hasAired(nextEpObj.item.date)) {        // Watch next only lists episodes that have aired (today or earlier)
             watchNextList.push(showObj);
           }
         }
@@ -1156,6 +1200,7 @@
       [watchNextList, dustList, notStartedList, abandonedList, allAzList].forEach(function(list) {
         list.sort(function(x, y) { return compareTitles(x.title, y.title); });
       });
+      comingSoonList.sort(function(x, y) { return (x.comingDate - y.comingDate) || compareTitles(x.title, y.title); });      // soonest first
 
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
 
@@ -1170,6 +1215,9 @@
       }
       if (selectedTvStatuses['not-started']) {
         renderTvSectionGroup(container, 'Not started', notStartedList, viewMode, false, false, 'not-started');
+      }
+      if (selectedTvStatuses['coming-soon']) {
+        renderTvSectionGroup(container, 'Coming soon', comingSoonList, viewMode, false, false, 'coming-soon');
       }
       if (selectedTvStatuses['abandoned']) {
         renderTvSectionGroup(container, 'Abandoned', abandonedList, viewMode, false, false, 'abandoned');
@@ -1201,6 +1249,8 @@
 
       var watchedList = movies.filter(m => m.status === 'TRUE' || m.status === true);
       var abandonedList = movies.filter(m => isAbandonedStatus(m.status));
+      var comingSoonList = movies.filter(m => !isDoneStatus(m.status) && inComingSoonWindow(m.date))
+        .sort(function(a, b) { return (calParse(a.date) - calParse(b.date)) || compareTitles(a.title, b.title); });     // soonest first
       var unwatchedList = movies.filter(m => m.status !== 'TRUE' && m.status !== true && !isAbandonedStatus(m.status));
 
       container.className = viewMode === 'grid' ? 'grid' : 'list-normal';
@@ -1210,6 +1260,9 @@
       }
       if (selectedMovieStatuses['watch-next']) {
         renderMovieSectionGroup(container, 'Unwatched', unwatchedList, viewMode);
+      }
+      if (selectedMovieStatuses['coming-soon']) {
+        renderMovieSectionGroup(container, 'Coming soon', comingSoonList, viewMode, 'coming-soon');
       }
       if (selectedMovieStatuses['abandoned']) {
         renderMovieSectionGroup(container, 'Abandoned', abandonedList, viewMode);
@@ -1413,6 +1466,20 @@
         '<div class="settings-card">' +
           '<div class="settings-row">' +
             '<div class="settings-text">' +
+              '<div class="settings-label">Coming soon window</div>' +
+              '<div class="settings-desc">TV shows and movies with an air or release date within this many weeks from today are listed under "Coming soon".</div>' +
+            '</div>' +
+            '<div class="stepper">' +
+              '<button data-act="changeComingSoonWeeks" data-a="-1" aria-label="Fewer weeks">\u2212</button>' +
+              '<span class="stepper-val" id="comingSoonVal">' + weeksLabel(appSettings.comingSoonWeeks) + '</span>' +
+              '<button data-act="changeComingSoonWeeks" data-a="1" aria-label="More weeks">+</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="settings-card">' +
+          '<div class="settings-row">' +
+            '<div class="settings-text">' +
               '<div class="settings-label">Resume watching after</div>' +
               '<div class="settings-desc">A show with unwatched episodes moves to Resume watching when its last watched episode is older than this.</div>' +
             '</div>' +
@@ -1523,6 +1590,24 @@
       setMinRating(ok);
     }
 
+    /* weeks (1 to 52) of the "Coming soon" window */
+    function clampSoonWeeks(v) {
+      var n = parseInt(v, 10);
+      if (isNaN(n)) return null;
+      return Math.max(1, Math.min(52, n));
+    }
+
+    function changeComingSoonWeeks(delta) {
+      var w = clampSoonWeeks((appSettings.comingSoonWeeks || 4) + delta);
+      if (w === appSettings.comingSoonWeeks) return;
+      appSettings.comingSoonWeeks = w;
+      var el = document.getElementById('comingSoonVal');
+      if (el) el.textContent = weeksLabel(w);
+      settingsDirty = true;
+      clearTimeout(settingsSaveTimer);
+      settingsSaveTimer = setTimeout(saveSettingsToServer, 500);
+    }
+
     function changeMinRating(delta) {
       setMinRating(appSettings.minImdbRating + parseFloat(delta));
     }
@@ -1537,7 +1622,7 @@
           settingsDirty = false;
           showToast('Could not save setting');
         })
-        .apiSaveSettings({ resumeWeeks: appSettings.resumeWeeks, minImdbRating: appSettings.minImdbRating });
+        .apiSaveSettings({ resumeWeeks: appSettings.resumeWeeks, minImdbRating: appSettings.minImdbRating, comingSoonWeeks: appSettings.comingSoonWeeks });
     }
 
     function refreshData() {
@@ -1651,7 +1736,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
   });
 }
 
-    function renderMovieSectionGroup(container, sectionTitle, items, viewMode) {
+    function renderMovieSectionGroup(container, sectionTitle, items, viewMode, listKind) {
   if (items.length === 0) return;
 
   var header = document.createElement('div');
@@ -1689,6 +1774,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
 
       var yearStr = yearOf(item.date);
       var sublineStr = yearStr + (item.runtime && item.runtime !== 'N/A' ? ' · ' + item.runtime : '');
+      if (listKind === 'coming-soon') sublineStr = comingSoonText(item.date, 'Releases');
 
       card.innerHTML = '<img class="card-poster" src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2258%22%20height%3D%2287%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23242426%22%2F%3E%3C%2Fsvg%3E" loading="lazy" alt="">' +
       '<div class="card-info">' +
@@ -1696,7 +1782,7 @@ function renderTvSectionGroup(container, sectionTitle, items, viewMode, isHistor
       '<div class="card-subline">' + escapeHtml(sublineStr) + '</div>' +
       ratingsLineHtml(item) +
       '</div>' +
-      movieCardButtonsHtml(item, isWatched);
+      (listKind === 'coming-soon' ? '' : movieCardButtonsHtml(item, isWatched));
 
       targetParent.appendChild(card);
       fetchPosterImg(item.tmdbId, 'movie', card.querySelector('img'), item.title);
@@ -2976,7 +3062,7 @@ let currentDetailItem = null;
         };
         applyPendingToData(rawData);
         if (s.settings && s.settings.resumeWeeks) appSettings.resumeWeeks = s.settings.resumeWeeks;
-        if (s.settings) { var smr = clampMinRating(s.settings.minImdbRating); if (smr !== null) appSettings.minImdbRating = smr; }
+        if (s.settings) { var smr = clampMinRating(s.settings.minImdbRating); if (smr !== null) appSettings.minImdbRating = smr; var scs = clampSoonWeeks(s.settings.comingSoonWeeks); if (scs !== null) appSettings.comingSoonWeeks = scs; }
         return true;
       } catch (e) { return false; }
     }
@@ -3436,7 +3522,6 @@ let currentDetailItem = null;
       handleActionToggleWatched: function() { handleActionToggleWatched(); },
       hideAddPopup: function() { hideAddPopup(); },
       closeMediaDetail: function() { closeMediaDetail(); },
-      toggleDetailOptions: function() {},
       executeBulkWatch: function() { executeBulkWatch(); },
       closeConfirmModal: function() { closeConfirmModal(); },
       promptBulkWatch: function() { promptBulkWatch(); },
@@ -3454,6 +3539,7 @@ let currentDetailItem = null;
       toggleMovieStatus: function(el) { toggleMovieStatus(el.dataset.a); closeMenuAfterSelect(); },
       toggleExploreOption: function(el) { toggleExploreOption(el.dataset.a); closeMenuAfterSelect(); },
       changeMinRating: function(el) { changeMinRating(el.dataset.a); },
+      changeComingSoonWeeks: function(el) { changeComingSoonWeeks(parseInt(el.dataset.a, 10)); },
       prepareExport: function() { prepareExport(); },
       saveExport: function() { saveExport(); },
       editMinRating: function() { editMinRating(); },
