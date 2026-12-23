@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Media Tracker">
-
+  
   <!-- Dedicated HTTPS PNG Icon for iOS Home Screen -->
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" href="apple-touch-icon.png">
@@ -31,11 +31,11 @@
       --glass-border: rgba(255, 255, 255, 0.12);
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    * { 
+      box-sizing: border-box; 
+      margin: 0; 
+      padding: 0; 
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
       -webkit-tap-highlight-color: transparent;
     }
 
@@ -46,10 +46,10 @@
       width: 100%;
     }
 
-    body {
-      background-color: var(--bg);
-      color: var(--text-main);
-      min-height: 100vh;
+    body { 
+      background-color: var(--bg); 
+      color: var(--text-main); 
+      min-height: 100vh; 
       width: 100%;
       margin: 0;
       padding: 0;
@@ -699,12 +699,13 @@
 
 /* ---------- Abandoned: the red X ---------- */
 .abandon-btn {
-  flex-shrink: 0; width: 34px; height: 34px; border: none; background: transparent; padding: 0; margin-right: 0.15rem;
+  -webkit-appearance: none; appearance: none; background: transparent !important; outline: none; -webkit-tap-highlight-color: transparent;
+  flex-shrink: 0; width: 34px; height: 34px; border: none; padding: 0; margin-right: 0.15rem;
   display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.15s ease;
 }
 .abandon-btn svg { width: 24px; height: 24px; }
+.abandon-btn.is-abandoned svg { width: 20px; height: 20px; }
 .abandon-btn:active { transform: scale(0.88); }
-.action-circle-btn.is-abandoned, .action-circle-btn svg[stroke="#ff453a"] { color: #ff453a; }
 .bingers-grid-card.is-abandoned { position: relative; }
 .bingers-grid-card.is-abandoned::after {
   content: '\00d7'; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%;
@@ -1023,12 +1024,13 @@
   background: linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 78%, var(--bg) 100%);
 }
 .detail-nav-bar {
-  position: absolute;
-  top: 1rem; left: 1rem; right: 1rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  z-index: 10;
+  position: sticky; top: 0; height: 0; z-index: 30;       /* stays put while the card scrolls underneath */
+}
+.detail-nav-bar .icon-btn-circle {
+  position: absolute; left: 1rem; top: calc(1rem + env(safe-area-inset-top, 0px));
+  background: rgba(28, 28, 30, 0.78);                     /* readable over the poster and over the text below */
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .detail-title-overlay {
   position: absolute;
@@ -1253,7 +1255,7 @@
   <div class="action-sheet-overlay" id="actionSheetOverlay" data-act="closeActionSheet">
     <div class="action-sheet-card" data-act="noop">
       <div class="action-sheet-title" id="actionSheetTitle">Watched</div>
-
+      
       <button class="action-sheet-btn" data-act="handleActionRewatched">Mark rewatched</button>
       <button class="action-sheet-btn" data-act="handleActionEditDate">Edit watch date</button>
       <button class="action-sheet-btn destructive" id="actionToggleWatchedBtn" data-act="handleActionToggleWatched">Mark not watched</button>
@@ -1306,16 +1308,13 @@
 
 <!-- Media Detail Screen Overlay -->
   <div class="media-detail-overlay" id="mediaDetailOverlay">
-    <div class="detail-hero" id="detailHero">
-      <div class="detail-hero-gradient"></div>
-      <div class="detail-nav-bar">
-        <button class="icon-btn-circle" data-act="closeMediaDetail">
+    <div class="detail-nav-bar">
+      <button class="icon-btn-circle" data-act="closeMediaDetail" aria-label="Back">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <button class="icon-btn-circle" data-act="toggleDetailOptions">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-        </button>
-      </div>
+    </div>
+    <div class="detail-hero" id="detailHero">
+      <div class="detail-hero-gradient"></div>
       <div class="detail-title-overlay" id="detailTitle">Title</div>
     </div>
     <div class="detail-body" id="detailBodyContent"></div>
